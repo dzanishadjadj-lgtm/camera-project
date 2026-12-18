@@ -4,19 +4,37 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>التصوير بموافقتك</title>
+<title>Camera Project</title>
+
 <style>
+* { box-sizing: border-box; }
+
 body {
-  font-family: Arial;
+  font-family: Arial, sans-serif;
   text-align: center;
   background: #f1f4f8;
   padding: 20px;
+  margin: 0;
 }
+
+.container {
+  max-width: 480px;
+  margin: 35px auto;
+  padding: 25px;
+  background: white;
+  border-radius: 18px;
+  box-shadow: 0 5px 25px #00000012;
+}
+
+h2 { color: #1769aa; }
+
 video, img {
   width: 100%;
   max-width: 400px;
   border-radius: 12px;
+  margin-top: 15px;
 }
+
 button {
   padding: 14px 20px;
   margin: 8px;
@@ -24,64 +42,223 @@ button {
   color: white;
   border: 0;
   border-radius: 9px;
-  font-size: 17px;
+  font-size: 16px;
+  cursor: pointer;
 }
+
+button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+#status {
+  color: #333;
+  margin-top: 20px;
+}
+
+.consent {
+  text-align: right;
+  background: #f1f4f8;
+  padding: 12px;
+  border-radius: 10px;
+  margin: 15px 0;
+  font-size: 14px;
+}
+
+small { color: #666; }
 </style>
 </head>
+
 <body>
+
+<div class="container">
+
 <h2>📸 التصوير بموافقتك</h2>
-<p>اضغط للسماح بالكاميرا، ثم التقط صورتك بنفسك.</p>
+
+<p>
+مرحباً بك! يمكنك تشغيل الكاميرا والتقاط صورة
+ومعاينتها قبل إرسالها.
+</p>
 
 <video id="video" autoplay playsinline hidden></video>
-<img id="preview" hidden>
+
+<img id="preview" hidden alt="معاينة الصورة">
+
 <br>
 
-<button onclick="startCamera()">السماح بالكاميرا</button>
-<button onclick="takePhoto()">التقاط الصورة</button>
+<button id="startBtn" onclick="startCamera()">
+السماح بالكاميرا
+</button>
+
+<button id="takeBtn" onclick="takePhoto()" disabled>
+التقاط الصورة
+</button>
+
+<div class="consent">
+<label>
+<input type="checkbox" id="consent">
+أوافق على إرسال الصورة التي التقطتها بنفسي
+إلى صاحب الموقع عبر Telegram.
+</label>
+</div>
+
+<button id="sendBtn" onclick="sendPhoto()" disabled>
+إرسال الصورة إلى Telegram
+</button>
+
+<button onclick="resetCamera()">
+إعادة التصوير
+</button>
 
 <p id="status">الكاميرا متوقفة.</p>
 
+<small>
+لن يتم إرسال أي صورة دون موافقتك والضغط على زر الإرسال.
+</small>
+
+</div>
+
 <script>
-let stream;
+let stream = null;
+let photoBlob = null;
+
+const video = document.getElementById("video");
+const preview = document.getElementById("preview");
+const statusText = document.getElementById("status");
+const takeBtn = document.getElementById("takeBtn");
+const sendBtn = document.getElementById("sendBtn");
+const consent = document.getElementById("consent");
 
 async function startCamera() {
   try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error("الكاميرا تحتاج إلى HTTPS ومتصفح يدعمها.");
+    }
+
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user" },
       audio: false
     });
-    const video = document.getElementById("video");
+
     video.srcObject = stream;
     video.hidden = false;
-    document.getElementById("status").textContent =
+
+    await video.play();
+
+    takeBtn.disabled = false;
+    statusText.textContent =
       "الكاميرا تعمل. التقط صورتك عندما تكون جاهزاً.";
-  } catch (e) {
-    document.getElementById("status").textContent =
-      "تعذر تشغيل الكاميرا. تحقق من الإذن.";
+
+  } catch (error) {
+    statusText.textContent =
+      "تعذر تشغيل الكاميرا: " + error.message;
   }
 }
 
 function takePhoto() {
-  if (!stream) {
-    alert("اسمح بالكاميرا أولاً.");
+  if (!stream || !video.videoWidth) {
+    statusText.textContent = "اسمح بالكاميرا أولاً.";
     return;
   }
 
-  const video = document.getElementById("video");
   const canvas = document.createElement("canvas");
+
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
-  canvas.getContext("2d").drawImage(video, 0, 0);
 
-  document.getElementById("preview").src =
-    canvas.toDataURL("image/jpeg");
-  document.getElementById("preview").hidden = false;
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(video, 0, 0);
 
-  document.getElementById("status").textContent =
-    "هذه معاينة صورتك. لم يتم إرسالها لأي شخص.";
+  canvas.toBlob(blob => {
+    if (!blob) {
+      statusText.textContent = "تعذر تجهيز الصورة.";
+      return;
+    }
 
-  stream.getTracks().forEach(track => track.stop());
+    photoBlob = blob;
+    preview.src = URL.createObjectURL(blob);
+    preview.hidden = false;
+
+    stopCamera();
+
+    sendBtn.disabled = !consent.checked;
+
+    statusText.textContent =
+      "هذه معاينة صورتك. لم يتم إرسالها بعد.";
+  }, "image/jpeg", 0.85);
 }
+
+consent.addEventListener("change", () => {
+  sendBtn.disabled = !consent.checked || !photoBlob;
+});
+
+async function sendPhoto() {
+  if (!photoBlob || !consent.checked) {
+    statusText.textContent =
+      "التقط صورة ووافق على إرسالها أولاً.";
+    return;
+  }
+
+  sendBtn.disabled = true;
+  statusText.textContent = "جارٍ إرسال الصورة...";
+
+  try {
+    const formData = new FormData();
+
+    formData.append("photo", photoBlob, "photo.jpg");
+
+    const response = await fetch("/send-photo", {
+      method: "POST",
+      body: formData
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "فشل الإرسال.");
+    }
+
+    statusText.textContent =
+      "✅ تم إرسال الصورة بنجاح إلى Telegram.";
+
+  } catch (error) {
+    statusText.textContent =
+      "❌ تعذر الإرسال: " + error.message;
+
+    sendBtn.disabled = false;
+  }
+}
+
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+
+  video.srcObject = null;
+  video.hidden = true;
+  takeBtn.disabled = true;
+}
+
+function resetCamera() {
+  stopCamera();
+
+  if (preview.src) {
+    URL.revokeObjectURL(preview.src);
+  }
+
+  preview.src = "";
+  preview.hidden = true;
+  photoBlob = null;
+
+  consent.checked = false;
+  sendBtn.disabled = true;
+
+  statusText.textContent = "يمكنك بدء التصوير من جديد.";
+}
+
+window.addEventListener("pagehide", stopCamera);
 </script>
+
 </body>
 </html>
