@@ -1,0 +1,87 @@
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>التصوير بموافقتك</title>
+<style>
+body {
+  font-family: Arial;
+  text-align: center;
+  background: #f1f4f8;
+  padding: 20px;
+}
+video, img {
+  width: 100%;
+  max-width: 400px;
+  border-radius: 12px;
+}
+button {
+  padding: 14px 20px;
+  margin: 8px;
+  background: #1769aa;
+  color: white;
+  border: 0;
+  border-radius: 9px;
+  font-size: 17px;
+}
+</style>
+</head>
+<body>
+<h2>📸 التصوير بموافقتك</h2>
+<p>اضغط للسماح بالكاميرا، ثم التقط صورتك بنفسك.</p>
+
+<video id="video" autoplay playsinline hidden></video>
+<img id="preview" hidden>
+<br>
+
+<button onclick="startCamera()">السماح بالكاميرا</button>
+<button onclick="takePhoto()">التقاط الصورة</button>
+
+<p id="status">الكاميرا متوقفة.</p>
+
+<script>
+let stream;
+
+async function startCamera() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user" },
+      audio: false
+    });
+    const video = document.getElementById("video");
+    video.srcObject = stream;
+    video.hidden = false;
+    document.getElementById("status").textContent =
+      "الكاميرا تعمل. التقط صورتك عندما تكون جاهزاً.";
+  } catch (e) {
+    document.getElementById("status").textContent =
+      "تعذر تشغيل الكاميرا. تحقق من الإذن.";
+  }
+}
+
+function takePhoto() {
+  if (!stream) {
+    alert("اسمح بالكاميرا أولاً.");
+    return;
+  }
+
+  const video = document.getElementById("video");
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  canvas.getContext("2d").drawImage(video, 0, 0);
+
+  document.getElementById("preview").src =
+    canvas.toDataURL("image/jpeg");
+  document.getElementById("preview").hidden = false;
+
+  document.getElementById("status").textContent =
+    "هذه معاينة صورتك. لم يتم إرسالها لأي شخص.";
+
+  stream.getTracks().forEach(track => track.stop());
+}
+</script>
+</body>
+</html>
